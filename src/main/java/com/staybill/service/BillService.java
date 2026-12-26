@@ -7,6 +7,10 @@ import com.staybill.entity.*;
 import com.staybill.repository.BillRepository;
 import com.staybill.repository.RoomRepository;
 import com.staybill.repository.TenancyRepository;
+import com.staybill.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
@@ -20,13 +24,16 @@ public class BillService {
     private final BillRepository billRepository;
     private final RoomRepository roomRepository;
     private final TenancyRepository tenancyRepository;
+    private final UserRepository userRepository;
 
     public BillService(BillRepository billRepository,
                        RoomRepository roomRepository,
-                       TenancyRepository tenancyRepository) {
+                       TenancyRepository tenancyRepository,
+                       UserRepository userRepository) {
         this.billRepository = billRepository;
         this.roomRepository = roomRepository;
         this.tenancyRepository = tenancyRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional
@@ -137,6 +144,19 @@ public class BillService {
 
     @Transactional(readOnly = true)
     public List<BillResponse> getBillsByTenant(Long tenantId) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.isAuthenticated()) {
+            boolean isTenant = authentication.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_TENANT".equals(a.getAuthority()));
+            if (isTenant) {
+                User currentUser = userRepository.findByEmail(authentication.getName())
+                        .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+                if (!currentUser.getId().equals(tenantId)) {
+                    throw new AccessDeniedException("Tenants can only view their own bills");
+                }
+            }
+        }
+
         return billRepository.findByTenancy_Tenant_IdOrderByBillingMonthDesc(tenantId)
                 .stream()
                 .map(BillResponse::from)
