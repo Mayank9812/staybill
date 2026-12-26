@@ -2,6 +2,7 @@ package com.staybill.controller;
 
 import com.staybill.dto.BillResponse;
 import com.staybill.dto.GenerateRoomBillRequest;
+import com.staybill.dto.RecordPaymentRequest;
 import com.staybill.service.BillService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,13 @@ public class BillController {
     @GetMapping("/owner/{ownerId}")
     public ResponseEntity<List<BillResponse>> getBillsByOwner(@PathVariable Long ownerId) {
         return ResponseEntity.ok(billService.getBillsByOwner(ownerId));
+    }
+
+    @PatchMapping("/{billId}/pay")
+    public ResponseEntity<BillResponse> recordPayment(
+            @PathVariable Long billId,
+            @Valid @RequestBody RecordPaymentRequest request) {
+        return ResponseEntity.ok(billService.recordPayment(billId, request));
     }
 
     @GetMapping("/tenant/{tenantId}")

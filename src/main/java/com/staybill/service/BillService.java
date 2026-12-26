@@ -2,6 +2,7 @@ package com.staybill.service;
 
 import com.staybill.dto.BillResponse;
 import com.staybill.dto.GenerateRoomBillRequest;
+import com.staybill.dto.RecordPaymentRequest;
 import com.staybill.entity.*;
 import com.staybill.repository.BillRepository;
 import com.staybill.repository.RoomRepository;
@@ -103,6 +104,35 @@ public class BillService {
                 .stream()
                 .map(BillResponse::from)
                 .toList();
+    }
+
+    @Transactional
+    public BillResponse recordPayment(Long billId, RecordPaymentRequest request) {
+        Bill bill = billRepository.findById(billId)
+                .orElseThrow(() -> new IllegalArgumentException("Bill not found with id: " + billId));
+
+        if (bill.getStatus() == BillStatus.PAID) {
+            throw new IllegalArgumentException("Bill is already PAID");
+        }
+
+        BigDecimal pendingAmount = bill.getTotalAmount().subtract(bill.getPaidAmount());
+        if (request.amount().compareTo(pendingAmount) > 0) {
+            throw new IllegalArgumentException(
+                    "Payment amount (" + request.amount() + ") exceeds pending amount (" + pendingAmount + ")"
+            );
+        }
+
+        BigDecimal newPaidAmount = bill.getPaidAmount().add(request.amount());
+        bill.setPaidAmount(newPaidAmount);
+
+        if (newPaidAmount.compareTo(bill.getTotalAmount()) == 0) {
+            bill.setStatus(BillStatus.PAID);
+        } else {
+            bill.setStatus(BillStatus.PARTIAL);
+        }
+
+        Bill saved = billRepository.save(bill);
+        return BillResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
