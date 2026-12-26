@@ -2,6 +2,7 @@ package com.staybill.controller;
 
 import com.staybill.dto.BillResponse;
 import com.staybill.dto.GenerateRoomBillRequest;
+import com.staybill.dto.OwnerSummaryResponse;
 import com.staybill.dto.RecordPaymentRequest;
 import com.staybill.service.BillService;
 import jakarta.validation.Valid;
@@ -28,6 +29,13 @@ public class BillController {
     @GetMapping("/owner/{ownerId}")
     public ResponseEntity<List<BillResponse>> getBillsByOwner(@PathVariable Long ownerId) {
         return ResponseEntity.ok(billService.getBillsByOwner(ownerId));
+    }
+
+    @GetMapping("/owner/{ownerId}/summary")
+    public ResponseEntity<OwnerSummaryResponse> getOwnerSummary(
+            @PathVariable Long ownerId,
+            @RequestParam(required = false) String billingMonth) {
+        return ResponseEntity.ok(billService.getOwnerSummary(ownerId, billingMonth));
     }
 
     @PatchMapping("/{billId}/pay")

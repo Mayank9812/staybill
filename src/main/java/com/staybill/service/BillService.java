@@ -2,6 +2,7 @@ package com.staybill.service;
 
 import com.staybill.dto.BillResponse;
 import com.staybill.dto.GenerateRoomBillRequest;
+import com.staybill.dto.OwnerSummaryResponse;
 import com.staybill.dto.RecordPaymentRequest;
 import com.staybill.entity.*;
 import com.staybill.repository.BillRepository;
@@ -15,11 +16,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Service
 public class BillService {
+
+    private static final Pattern BILLING_MONTH_PATTERN = Pattern.compile("^\\d{4}-\\d{2}$");
 
     private final BillRepository billRepository;
     private final RoomRepository roomRepository;
@@ -134,12 +139,73 @@ public class BillService {
 
         if (newPaidAmount.compareTo(bill.getTotalAmount()) == 0) {
             bill.setStatus(BillStatus.PAID);
+        } else if (bill.getDueDate().isBefore(LocalDate.now())) {
+            bill.setStatus(BillStatus.OVERDUE);
         } else {
             bill.setStatus(BillStatus.PARTIAL);
         }
 
         Bill saved = billRepository.save(bill);
         return BillResponse.from(saved);
+    }
+
+    @Transactional
+    public int markOverdueBills() {
+        List<Bill> overdueBills = billRepository.findByStatusInAndDueDateBefore(
+                List.of(BillStatus.UNPAID, BillStatus.PARTIAL),
+                LocalDate.now()
+        );
+        if (overdueBills.isEmpty()) {
+            return 0;
+        }
+        for (Bill bill : overdueBills) {
+            bill.setStatus(BillStatus.OVERDUE);
+        }
+        billRepository.saveAll(overdueBills);
+        return overdueBills.size();
+    }
+
+    @Transactional(readOnly = true)
+    public OwnerSummaryResponse getOwnerSummary(Long ownerId, String billingMonth) {
+        List<Bill> bills;
+        if (billingMonth != null && !billingMonth.isBlank()) {
+            if (!BILLING_MONTH_PATTERN.matcher(billingMonth).matches()) {
+                throw new IllegalArgumentException("Billing month must be in YYYY-MM format (e.g. 2026-12)");
+            }
+            bills = billRepository.findByTenancy_Room_Owner_IdAndBillingMonth(ownerId, billingMonth);
+        } else {
+            bills = billRepository.findByTenancy_Room_Owner_IdOrderByCreatedAtDesc(ownerId);
+        }
+
+        BigDecimal totalBilled = BigDecimal.ZERO;
+        BigDecimal totalCollected = BigDecimal.ZERO;
+        long paidCount = 0;
+        long unpaidCount = 0;
+        long partialCount = 0;
+        long overdueCount = 0;
+
+        for (Bill bill : bills) {
+            totalBilled = totalBilled.add(bill.getTotalAmount());
+            totalCollected = totalCollected.add(bill.getPaidAmount());
+            switch (bill.getStatus()) {
+                case PAID -> paidCount++;
+                case UNPAID -> unpaidCount++;
+                case PARTIAL -> partialCount++;
+                case OVERDUE -> overdueCount++;
+            }
+        }
+
+        BigDecimal totalPending = totalBilled.subtract(totalCollected);
+        return new OwnerSummaryResponse(
+                bills.size(),
+                totalBilled,
+                totalCollected,
+                totalPending,
+                paidCount,
+                unpaidCount,
+                partialCount,
+                overdueCount
+        );
     }
 
     @Transactional(readOnly = true)
